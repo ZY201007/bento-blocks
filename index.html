@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#efd6b8" />
+    <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>便当方块 · Bento Cube</title>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+
+    <div id="loading"><span class="cube"></span><p>正在准备食材…</p></div>
+
+    <header id="hud">
+      <button class="btn icon" id="btn-menu" title="选关" aria-label="选关">
+        <svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" /></svg>
+      </button>
+      <div id="title">
+        <div id="level-no">第 1 关</div>
+        <div id="level-name">初次装盒</div>
+      </div>
+      <div id="counter" title="已切刀数">
+        <svg class="knife" viewBox="0 0 24 24"><path d="M3 17.5 14.6 5.9c1.3-1.3 3.3-1.9 5-1.6l1.1.2-.2 1.1c-.3 1.7-1.6 3.6-2.9 4.9L6.5 21.6z" /><path d="M4.8 15.7l3.5 3.5" class="stroke" /></svg>
+        <span id="cuts">0 / 0</span>
+        <span id="goal" hidden></span>
+      </div>
+      <div id="stars"></div>
+      <button class="btn icon" id="btn-rotate" title="旋转刀口" aria-label="旋转刀口" hidden>
+        <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7" class="stroke" /><path d="M20 4v5h-5" class="stroke" /><path d="M12 8v8M8 12h8" class="stroke thin" /></svg>
+      </button>
+      <button class="btn icon" id="btn-blade" title="下刀（固定刀口）" aria-label="下刀" hidden>
+        <svg viewBox="0 0 24 24"><path d="M3 17.5 14.6 5.9c1.3-1.3 3.3-1.9 5-1.6l1.1.2-.2 1.1c-.3 1.7-1.6 3.6-2.9 4.9L6.5 21.6z" /><path d="M4.8 15.7l3.5 3.5" class="stroke" /></svg>
+      </button>
+      <button class="btn icon" id="btn-undo" title="撤销" aria-label="撤销">
+        <svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5" class="stroke" /><path d="M4 12h9a6 6 0 0 1 0 12h-1" class="stroke" /></svg>
+      </button>
+      <button class="btn icon" id="btn-reset" title="重新开始" aria-label="重新开始">
+        <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7" class="stroke" /><path d="M20 4v5h-5" class="stroke" /></svg>
+      </button>
+      <button class="btn icon" id="btn-sound" title="声音" aria-label="声音">
+        <svg viewBox="0 0 24 24" id="icon-sound-on"><path d="M4 9v6h4l5 4V5L8 9z" /><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" class="stroke" /></svg>
+        <svg viewBox="0 0 24 24" id="icon-sound-off" hidden><path d="M4 9v6h4l5 4V5L8 9z" /><path d="m16 9 5 6M21 9l-5 6" class="stroke" /></svg>
+      </button>
+    </header>
+
+    <div id="hint"></div>
+    <div id="toast"></div>
+
+    <div class="overlay" id="menu" hidden>
+      <div class="panel wide">
+        <img class="hero" id="menu-hero" alt="" />
+        <h1>便当方块</h1>
+        <p class="sub">切一切，装一装，做出今天的便当。所有关卡都可以直接选。</p>
+        <div id="chapters"></div>
+        <button class="btn primary" id="btn-close-menu">继续游戏</button>
+      </div>
+    </div>
+
+    <div class="overlay" id="win" hidden>
+      <div class="panel">
+        <div class="dish" aria-hidden="true"></div>
+        <h2>便当完成！</h2>
+        <div id="win-stars"></div>
+        <p id="win-text"></p>
+        <div class="row">
+          <button class="btn" id="btn-replay">再玩一次</button>
+          <button class="btn primary" id="btn-next">下一关</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="overlay" id="tut" hidden>
+      <div class="panel">
+        <img class="hero small" id="tut-hero" alt="" />
+        <h2>怎么玩</h2>
+        <ol class="steps">
+          <li><b>切</b>：从砧板的<span class="hl">空白处</span>按住并拖动，沿格线画一条直线，切开食材。每一刀都会把碰到的食材<span class="hl">整条切穿</span>——不能从食材中间只切一小段，每一刀都会计数。</li>
+          <li><b>装</b>：把食材拖进便当盒。食材不能旋转，要正好填满每一格。</li>
+          <li><b>图案格</b>：盒子里印着食材图案的格子，只能放对应的那种食材。</li>
+          <li><b>海鲜印记（第 3 章起）</b>：食材上印着<span class="hl">小鱼、甜虾、章鱼、螃蟹</span>等贴纸。盒子里画着同样的图案，必须把带图案的部分整块切下来、<span class="hl">整块对齐</span>放进去。图案可能是 1 格、横竖 2 格、拐弯的 3 格或 2×2 的 4 格大螃蟹——切开图案就放不进去了！</li>
+          <li><b>异形料理（第 4 章起）</b>：食材不再全是方块，有 F 形、阶梯形这类<span class="hl">不规则拼块</span>；便当盒也有缺口、隔断和异形空格。对照形状下刀，食材依然不能旋转。</li>
+          <li><b>移动食材（第 7 章）</b>：带金色圆环的食材可以在砧板上拖动换位（<span class="hl">移动不计数</span>）。把两块食材挪到对齐，一刀就能同时切开它们。</li>
+          <li><b>固定刀口（第 5 章）</b>：刀被<span class="hl">固定在发光的短窗口</span>里，不能自由画线。左键把食材拖到刀口下，点右上角的刀子按钮或<span class="hl">右键</span>下刀；一次只能切窗口内 2–3 格。两块食材可以上下叠在同一个窗口里，一刀切两段。</li>
+          <li><b>旋转刀口（第 6 章）</b>：刀口旁多了一个<span class="hl">旋转按钮</span>，能把竖刀转成横刀（再转回来）。旋转免费、不计刀数。竖条要用横刀切，横条要用竖刀切——先想好顺序再下刀。</li>
+          <li><b>综合试炼（第 7 章）</b>：移动对齐共用一刀、错位图案共切、异形盒与多图案全部叠加。压轴的<span class="hl">印藏中央</span>要把藏在饭团正中的小鱼三刀完整取出，切出的三块还要全部用上。</li>
+          <li><b>数理试炼（第 8 章）</b>：压轴章，砧板和刀口都<span class="hl">不提示刀线</span>。要从便当盒的隔间大小、印记落在第几格、长条长度反推每条刀线，再想清楚哪几条食材可以对齐共用<span class="hl">同一条刀线</span>（三色长尺、四色同切）；凹形、阶梯、回字和 4×4 大方块要靠几何剖分：先补一刀拆形，再把余块错位塞进同一扇刀窗，一笔一刀都要算。</li>
+          <li><b>异形剖分（第 9 章）</b>：终章 20 关，<span class="hl">装进盒子的几乎都不是长条或小方块</span>——L 形拐角、Z 阶梯、T、U、G 回廊、厚口拆角等异形块要严丝合缝填满异形隔间。初始食材多是完整的「口」「十」「G」「U」等形状，切口藏在几何结构里，<span class="hl">不能一眼看出该下哪几刀</span>；还要保住 2×2 螃蟹、双格甜虾、三格章鱼等<span class="hl">完整多格图案</span>，并交替使用固定刀窗、旋转刀口、可移动错位共切与整块芝士阻挡，每关换一种思路。</li>
+          <li><b>刀数上限</b>：每关都有<span class="hl">严格的刀数上限</span>（只比最少刀数多 1）。想靠把所有食材切成碎块来蒙混过关是行不通的——每一刀都要提前想好。</li>
+          <li><b>星</b>：只按刀数算星星，最少刀数三颗星，多一刀两颗星。上限用完就动不了刀，只能撤销或重来。</li>
+        </ol>
+        <button class="btn primary" id="btn-start">开始做便当</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
