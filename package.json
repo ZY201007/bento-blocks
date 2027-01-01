@@ -8,7 +8,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "check": "tsc --noEmit",
-    "solve": "node tools/solve.mjs"
+    "solve": "node tools/solve.mjs",
+    "test:guide": "node tools/guide-test.mjs",
+    "build:offline": "node tools/build-mobile.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

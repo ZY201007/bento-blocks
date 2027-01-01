@@ -59,9 +59,9 @@ export interface LevelDef {
    * with the mark cell landing exactly on that box cell.
    */
   box: string[];
-  /** Verified minimum number of steps (cuts + moves). */
+  /** Verified minimum number of cuts. Moves are free. */
   par: number;
-  /** Hard step limit; the knife and moves are unusable once reached. Unlimited when omitted. */
+  /** Hard cut limit. Unlimited when omitted. */
   max?: number;
   hint: string;
   /**
@@ -299,7 +299,14 @@ export function applyCut(pieces: Piece[], cut: Cut, nextId: { value: number }): 
       continue;
     }
     changed = true;
-    for (const comp of components(p.cells, kept)) {
+    // A partial stroke changes the links, but must not renumber a still-connected
+    // piece: subsequent blade moves in the solver refer to its original id.
+    const parts = components(p.cells, kept);
+    if (parts.length === 1) {
+      out.push({ ...p, links: kept });
+      continue;
+    }
+    for (const comp of parts) {
       const sigils = p.sigils?.filter((s) => comp.some(([r, c]) => r === s.at[0] && c === s.at[1]));
       // Keep the exact surviving links: a short fixed blade may sever only part of a piece's
       // connection, and rebuilding from cell adjacency would silently restore that link.
@@ -453,15 +460,24 @@ export function fitsAt(piece: Piece, box: string[], occupied: Set<string>, br: n
 
 /** Exact-cover search: can some subset of the pieces tile every open box cell? No rotation. */
 export function canPack(pieces: Piece[], box: string[]): boolean {
+  return packingPlan(pieces, box) !== null;
+}
+
+/** Respect the pieces already placed by the player. */
+export function packingPlan(pieces: Piece[], box: string[], occupied = new Set<string>()) {
   const open = boxCells(box);
-  const need = open.length;
+  const need = open.length - occupied.size;
   const total = pieces.reduce((s, p) => s + p.cells.length, 0);
-  if (total < need) return false;
+  if (total < need) return null;
   const used = new Set<number>();
-  const free = new Set(open.map(([r, c]) => cellKey(r, c)));
+  const free = new Set(open.map(([r, c]) => cellKey(r, c)).filter(k => !occupied.has(k)));
+  const plan: { id: number; br: number; bc: number }[] = [];
+  const failed = new Set<string>();
 
   const dfs = (): boolean => {
     if (free.size === 0) return true;
+    const state = [...free].sort().join(';') + '/' + [...used].sort().join(',');
+    if (failed.has(state)) return false;
     const first = open.find(([r, c]) => free.has(cellKey(r, c)));
     if (!first) return false;
     for (const p of pieces) {
@@ -482,12 +498,15 @@ export function canPack(pieces: Piece[], box: string[]): boolean {
           continue;
         for (const [rr, cc] of p.cells) free.delete(cellKey(br + rr - b.minR, bc + cc - b.minC));
         used.add(p.id);
+          plan.push({ id: p.id, br, bc });
         if (dfs()) return true;
+          plan.pop();
         used.delete(p.id);
         for (const [rr, cc] of p.cells) free.add(cellKey(br + rr - b.minR, bc + cc - b.minC));
       }
     }
+    failed.add(state);
     return false;
   };
-  return dfs();
+  return dfs() ? plan : null;
 }

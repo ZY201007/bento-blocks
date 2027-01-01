@@ -4,6 +4,7 @@ import { defineConfig } from 'vite';
 const port = Number(process.env.PORT || 5173);
 
 export default defineConfig({
+  base: './',
   server: { host: true, allowedHosts: true, port, strictPort: true },
   preview: { host: true, allowedHosts: true, port, strictPort: true },
   build: { target: 'es2022', chunkSizeWarningLimit: 1500 },

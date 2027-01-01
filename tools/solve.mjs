@@ -234,7 +234,9 @@ function applyFlexible(pieces, cut, plans, nextId) {
             return comp.some(([r, c]) => r === lr && c === lc);
           })
           .map((s) => ({ at: [s.at[0] - b.minR, s.at[1] - b.minC], code: s.code }));
-        out.push(makePiece(nextId.value++, p.food, comp, false, true, sg));
+        // The next stroke's line is relative to this new fragment's bounding
+        // box, not its parent's. Shift links and emblem cells together.
+        out.push(normalizePiece(makePiece(nextId.value++, p.food, comp, false, true, sg)));
       }
       continue;
     }

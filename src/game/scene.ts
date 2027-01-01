@@ -177,6 +177,9 @@ export class BentoScene {
 
   setLevel(level: LevelDef) {
     this.level = level;
+    this.tweens.length = 0;
+    this.dragging.clear();
+    this.showCut(null);
     for (const v of this.pieceViews.values()) this.disposeView(v);
     this.pieceViews.clear();
     for (const g of [this.boardGroup, this.boxGroup, this.decor]) {
@@ -201,6 +204,7 @@ export class BentoScene {
 
   /** Re-render the blade marker after the rig is rotated. */
   setBladeAngle(angle: number, _rig: unknown) {
+    if (angle === this.bladeAngle) return;
     this.bladeAngle = angle;
     this.renderBlade();
   }
@@ -573,6 +577,9 @@ export class BentoScene {
 
   /** Makes the 3D pieces match the model. Pieces in `pop` drop in with a little bounce. */
   sync(game: Game, pop?: Set<number>) {
+    // State restoration and resize must supersede in-flight drop animations.
+    this.tweens.length = 0;
+    for (const v of this.pieceViews.values()) v.group.scale.setScalar(1);
     for (const [id, v] of this.pieceViews) {
       if (!game.piece(id)) {
         this.disposeView(v);
@@ -666,6 +673,7 @@ export class BentoScene {
 
   beginDrag(id: number, offset: THREE.Vector3) {
     this.dragOffset.copy(offset);
+    this.pieceViews.get(id)?.group.scale.setScalar(1);
     this.dragging.add(id);
     this.tweens = this.tweens.filter((t) => t.obj !== this.pieceViews.get(id)?.group);
   }
@@ -725,6 +733,7 @@ export class BentoScene {
     const placed = game.placed.get(id);
     const to = placed ? this.placedWorld(piece, placed.br, placed.bc) : this.homeWorld(piece);
     this.tint(v, 'none');
+    this.tweens = this.tweens.filter(t => t.obj !== v.group);
     this.tweens.push({ obj: v.group, from: v.group.position.clone(), to, t: 0, dur: kind === 'drop' ? 0.22 : 0.3, kind });
   }
 

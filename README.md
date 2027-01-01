@@ -1,5 +1,18 @@
 # 便当方块 · 大师版 / Bento Cube Master
 
+[**在线试玩**](https://zy201007.github.io/bento-blocks/)　[从第一刀开始](https://zy201007.github.io/bento-blocks/?level=2)　[体验旋转刀口](https://zy201007.github.io/bento-blocks/?level=30)
+
+仓库里的 Android APK 为旧版。请优先使用上方网页版，或下载新版 `bento-blocks-mobile.html` 直接在浏览器中离线打开。
+
+## 这次更新
+
+- **分步提示**　点击底部「提示」或按 H。沿虚线划刀，把食材拖到绿色区域。固定刀口关会提示摆位、转刀和下刀。每一步都在当前棋盘的副本上模拟剩余路线，能完成装盒才显示。若已偏离参考解且找不到可行的装盒方案，会建议撤销，不会代替玩家操作。
+- **断点续玩**　普通启动自动恢复最近一关与操作记录。点击左上角选关，可按章节跳转，查看已过关数和最佳星级，或直接挑战未过关的关卡。星级与进度仅保存在当前浏览器中。禁用本地存储时仍可游玩，关闭页面后进度会丢失。
+- **撤销和重做**　支持按钮、Ctrl+Z 和 Ctrl+Y。重做后可以换一种切法，重新操作会清除旧分支。拖动、旋转不扣星。切换窗口、取消触摸或拖到无效位置会保留原摆放。
+- **规则修复**　移动食材被切开后，后续刀线按碎块自身的坐标计算。短刀窗只切断部分连接时保留食材编号。解决了快速切关误发三星、只过第 66 关就显示全通，以及结算少算最后一关星数的问题。
+
+## 关卡设计沿革
+
 在《便当方块》挑战版基础上重新整合的独立工程，共 **66 关 / 9 章**。本轮针对"难度不平滑、存在做不到的关卡、玩法本质重复"重新设计：
 
 1. **删除做不到的"雕刻关"**：U 形水母、章鱼三格等要求从食材中间半截下刀的关卡全部移除。自由刀只能从空白处起刀并整条切穿食材（求解器新增 `cleanCut` + `drawableCut` 双重校验，确认每一刀在真实指针操作下都画得出来）。
@@ -15,15 +28,16 @@
 ## Run
 
 ```sh
-npm install
+npm ci
 npm run dev        # http://localhost:5173（绑定 0.0.0.0，同一 Wi-Fi 下手机可打开）
 npm run build      # 类型检查 + 生产构建到 dist/
 npm run solve      # 校验全部关卡：可解性、真实最少刀数、par 与刀数上限
-node tools/build-mobile.mjs  # 生成离线单文件 bento-blocks-mobile.html（手机浏览器直接打开可玩）
+npm run test:guide          # 核验所有提示、撤销重做和存档回放
+npm run build:offline       # 生成离线单文件 bento-blocks-mobile.html（手机浏览器直接打开可玩）
 node tools/build-apk.mjs     # 用 Android SDK 工具链打包签名 bento-blocks.apk（minSdk 24）
 ```
 
-手机离线版把全部脚本、样式与手绘贴图内联进 `bento-blocks-mobile.html`（约 2.8 MB），无需联网、无需安装；竖屏自动改为「砧板在上、便当盒在下」的排布，支持触摸拖放与右下角刀口/旋转/撤销按钮。
+手机离线版把全部脚本、样式与手绘贴图内联进 `bento-blocks-mobile.html`（约 2.8 MB），无需联网、无需安装；竖屏自动改为「砧板在上、便当盒在下」的排布，支持触摸拖放与顶部的刀口、旋转、撤销与重做按钮。
 
 Android APK 由 `android/` 下的最小 WebView 工程 + `tools/build-apk.mjs` 生成，直接调用本机 Android SDK 的 `aapt2` / `javac` / `d8` / `zipalign` / `apksigner`，不需要 Gradle 或网络；签名密钥保存在系统用户目录（`%LOCALAPPDATA%/BentoBlocks/bento-release.keystore`），不随项目上传。
 
@@ -75,11 +89,15 @@ Android APK 由 `android/` 下的最小 WebView 工程 + `tools/build-apk.mjs` �
 
 ## 验证
 
+推荐使用 Node.js 24。在项目根目录依次运行 `npm run solve`、`npm run test:guide`、`npm run build` 与 `npm run build:offline`。
+
+- `tools/guide-test.mjs` 从初始棋盘逐步请求提示，检查每步撤销、重做、重新操作和存档重放，66 关共 523 次有效操作，全部达到三星。
+- `tools/guide-browser.cjs` 是可选的端到端测试。需另装 Playwright 与 Chromium，或设置环境变量 `BROWSER_CHANNEL=msedge` 使用本机 Edge。运行 `node tools/guide-browser.cjs`，在手机竖屏和桌面横屏视口中沿实际显示的箭头拖动，并点击刀口按钮。
+
 - `tools/playthrough.mjs`：用求解器解法在真实页面重放全部 66 关，检查通关与三星刀数。
 - `tools/pointer-test.mjs`：真实指针事件验证拖放与画线。
 - `tools/move-test.mjs`：真实鼠标拖动验证可移动食材换位，并校验图案规则与三星通关。
 - `tools/blade-test.mjs`：真实交互验证自由拖动、右键 / 按钮下刀，以及旋转按钮切换刀口朝向。
-- 全部通过，控制台无报错。
 
 ## Project layout
 
@@ -88,6 +106,8 @@ index.html, src/style.css      HUD、选关、胜利弹窗、加载页、教程
 src/main.ts                    流程、指针输入、移动/切割/旋转刀口、测试钩子 (window.__bento)
 src/game/model.ts              纯规则：方块、切割、多格图案原子匹配、可移动、固定/旋转刀口、精确装盒
 src/game/game.ts               关卡状态：切割/移动计数、撤销、星级、图案校验、固定刀口下刀与旋转
+src/game/guide.ts              棋盘副本验证、刀口对齐和分步提示
+src/game/guideView.ts          投影坐标、手势吸附和指引绘制
 src/game/levels.ts             66 关，9 章
 src/game/geometry.ts           多联骨牌轮廓 → 圆角挤出块
 src/game/scene.ts              three.js 场景：砧板、便当盒、跨格图案、刀口发光标记、可移动圆环

@@ -33,9 +33,17 @@ export interface Placement {
   bc: number;
 }
 
+export type Action =
+  | { type: 'cut'; cut: Cut }
+  | { type: 'move'; id: number; r0: number; c0: number }
+  | { type: 'place'; id: number; br: number; bc: number }
+  | { type: 'return'; id: number }
+  | { type: 'rotate' }
+  | { type: 'blade' };
+
 /**
  * Mutable state of one level: pieces, placements in the box, cut / move counts and undo history.
- * A cut and a board move each cost one step, so star rating rewards efficient planning.
+ * Only knife strokes cost stars. Every actual move is undoable.
  */
 export class Game {
   pieces: Piece[];
@@ -45,14 +53,17 @@ export class Game {
   /** Current orientation index of a rotatable blade rig (0 = base, 1 = rotateTo). */
   bladeAngle = 0;
   private history: Snapshot[] = [];
+  private future: Snapshot[] = [];
   private nextId: { value: number };
+  readonly level: LevelDef;
 
-  constructor(public level: LevelDef) {
+  constructor(level: LevelDef) {
+    this.level = level;
     this.pieces = initialPieces(level);
     this.nextId = { value: this.pieces.length + 1 };
   }
 
-  /** Total actions spent: cuts + board moves. Par and stars are measured in steps. */
+  /** Total actions spent, independent of the star rating. */
   get steps(): number {
     return this.cuts + this.moves;
   }
@@ -78,12 +89,42 @@ export class Game {
   }
 
   private push() {
+    this.future = [];
     this.history.push(this.snapshot());
     if (this.history.length > 40) this.history.shift();
   }
 
   get canUndo(): boolean {
     return this.history.length > 0;
+  }
+
+  get canRedo(): boolean {
+    return this.future.length > 0;
+  }
+
+  copy(): Game {
+    const other = new Game(this.level);
+    other.restore(this.snapshot());
+    return other;
+  }
+
+  /** Replays public board operations; never load raw piece geometry from storage. */
+  perform(a: Action): boolean {
+    switch (a.type) {
+      case 'move': return Number.isInteger(a.r0) && Number.isInteger(a.c0) && this.moveTo(a.id, a.r0, a.c0);
+      case 'place': return Number.isInteger(a.br) && Number.isInteger(a.bc) && this.place(a.id, a.br, a.bc);
+      case 'return': return this.unplace(a.id);
+      case 'rotate': return this.rotateBlade();
+      case 'blade': return this.bladeCut();
+      case 'cut': {
+        const { axis, line, from, to } = a.cut;
+        const { rows, cols } = this.level;
+        return !this.isBladeLevel && ['v', 'h'].includes(axis)
+          && [line, from, to].every(Number.isInteger) && line >= 1 && line < (axis === 'v' ? cols : rows)
+          && from >= 0 && from < to && to <= (axis === 'v' ? rows : cols) && this.cut(a.cut);
+      }
+      default: return false;
+    }
   }
 
   boardPieces(): Piece[] {
@@ -94,9 +135,10 @@ export class Game {
     return this.pieces.find((p) => p.id === id);
   }
 
-  occupied(): Set<string> {
+  occupied(exceptId?: number): Set<string> {
     const occ = new Set<string>();
     for (const [id, { br, bc }] of this.placed) {
+      if (id === exceptId) continue;
       const p = this.piece(id);
       if (!p) continue;
       const b = bbox(p.cells);
@@ -117,7 +159,7 @@ export class Game {
   canPlace(id: number, br: number, bc: number): boolean {
     const p = this.piece(id);
     if (!p) return false;
-    return fitsAt(p, this.level.box, this.occupied(), br, bc);
+    return fitsAt(p, this.level.box, this.occupied(id), br, bc);
   }
 
   /** False once the level's cut limit is reached (moving is always free). */
@@ -144,7 +186,7 @@ export class Game {
 
   /** Swing the rig between its two orientations. Rotating is free and undoable. */
   rotateBlade(): boolean {
-    if (!this.isRotatable) return false;
+    if (!this.isRotatable || !this.canCut) return false;
     this.push();
     this.bladeAngle = this.bladeAngle === 0 ? 1 : 0;
     return true;
@@ -154,7 +196,7 @@ export class Game {
   canMove(id: number): boolean {
     const p = this.piece(id);
     // On blade chapters every board ingredient is free to drag; elsewhere only marked ones.
-    return !!p && (this.isBladeLevel || !!p.movable) && !this.placed.has(id) && this.canCut;
+    return !!p && (this.isBladeLevel || !!p.movable) && this.canCut;
   }
 
   /** Can the piece be translated so its bounding-box top-left lands on (r0, c0)? */
@@ -164,7 +206,7 @@ export class Game {
     const b = bbox(p.cells);
     const dr = r0 - b.minR;
     const dc = c0 - b.minC;
-    if (dr === 0 && dc === 0) return false;
+    if (dr === 0 && dc === 0 && !this.placed.has(id)) return false;
     const moved = movedPiece(p, dr, dc);
     const occ = this.boardOccupied(id);
     for (const [r, c] of moved.cells) {
@@ -189,11 +231,13 @@ export class Game {
 
   /** Records a successful cut. Returns false when nothing was split or steps are used up. */
   cut(cut: Cut): boolean {
-    if (!this.canCut) return false;
+    if (this.isBladeLevel || !this.canCut) return false;
     const onBoard = this.boardPieces();
-    const next = applyCut(onBoard, cut, this.nextId);
+    const nextId = { ...this.nextId };
+    const next = applyCut(onBoard, cut, nextId);
     if (!next) return false;
     this.push();
+    this.nextId = nextId;
     const placedIds = new Set(this.placed.keys());
     this.pieces = [...this.pieces.filter((p) => placedIds.has(p.id)), ...next];
     this.cuts++;
@@ -206,6 +250,7 @@ export class Game {
     const p = this.piece(id)!;
     const b = bbox(p.cells);
     this.push();
+    this.placed.delete(id);
     const moved = movedPiece(p, r0 - b.minR, c0 - b.minC);
     this.pieces = this.pieces.map((q) => (q.id === id ? moved : q));
     this.moves++;
@@ -294,9 +339,11 @@ export class Game {
   /** Physical blade stroke: slide pieces under the fixed window, then cut. */
   bladeCut(): boolean {
     if (!this.isBladeLevel || !this.canCut) return false;
-    const next = applyCut(this.boardPieces(), this.bladeAsCut(), this.nextId);
+    const nextId = { ...this.nextId };
+    const next = applyCut(this.boardPieces(), this.bladeAsCut(), nextId);
     if (!next) return false;
     this.push();
+    this.nextId = nextId;
     const placedIds = new Set(this.placed.keys());
     this.pieces = [...this.pieces.filter((p) => placedIds.has(p.id)), ...next];
     this.cuts++;
@@ -342,15 +389,24 @@ export class Game {
 
   place(id: number, br: number, bc: number): boolean {
     if (!this.canPlace(id, br, bc)) return false;
+    const old = this.placed.get(id);
+    if (old && old.br === br && old.bc === bc) return false;
     this.push();
     this.placed.set(id, { br, bc });
     return true;
   }
 
-  unplace(id: number) {
-    if (!this.placed.has(id)) return;
+  canReturn(id: number): boolean {
+    const p = this.piece(id);
+    const occ = this.boardOccupied(id);
+    return !!p && this.placed.has(id) && p.cells.every(([r,c]) => !occ.has(cellKey(r,c)));
+  }
+
+  unplace(id: number): boolean {
+    if (!this.canReturn(id)) return false;
     this.push();
     this.placed.delete(id);
+    return true;
   }
 
   /** Why the piece cannot go there, as a message for the player. Null when placement is fine. */
@@ -358,7 +414,7 @@ export class Game {
     const p = this.piece(id);
     if (!p || this.canPlace(id, br, bc)) return null;
     const b = bbox(p.cells);
-    const occupied = this.occupied();
+    const occupied = this.occupied(id);
     const wrongFood = new Set<string>();
     const wrongSigil = new Set<string>();
     for (const [r, c] of p.cells) {
@@ -393,6 +449,15 @@ export class Game {
   undo(): boolean {
     const s = this.history.pop();
     if (!s) return false;
+    this.future.push(this.snapshot());
+    this.restore(s);
+    return true;
+  }
+
+  redo(): boolean {
+    const s = this.future.pop();
+    if (!s) return false;
+    this.history.push(this.snapshot());
     this.restore(s);
     return true;
   }
@@ -404,6 +469,7 @@ export class Game {
     this.moves = 0;
     this.bladeAngle = 0;
     this.history = [];
+    this.future = [];
     this.nextId.value = this.pieces.length + 1;
   }
 
